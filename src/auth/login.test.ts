@@ -1,0 +1,50 @@
+import { describe, expect, it } from "vitest";
+import { createContext } from "../core/Context.js";
+import { ProviderManager } from "../core/ProviderManager.js";
+import type { AuthProvider } from "../providers/base/AuthProvider.js";
+import { login } from "./login.js";
+
+function fakeProvider(name: string, behavior: Partial<AuthProvider> = {}): AuthProvider {
+  return {
+    name,
+    login: async () => ({ provider: name, providerUserId: "1" }),
+    register: async () => ({ provider: name, providerUserId: "1" }),
+    verify: async () => ({ provider: name, providerUserId: "1" }),
+    ...behavior,
+  };
+}
+
+describe("auth/login", () => {
+  it("throws PROVIDER_NOT_FOUND when the provider isn't registered", async () => {
+    const ctx = createContext({ secret: "s", providers: [] });
+    const providers = new ProviderManager([]);
+
+    await expect(login(ctx, providers, "github", {})).rejects.toMatchObject({
+      code: "PROVIDER_NOT_FOUND",
+    });
+  });
+
+  it("delegates to the matching provider's login()", async () => {
+    const local = fakeProvider("local");
+    const ctx = createContext({ secret: "s", providers: [local] });
+    const providers = new ProviderManager([local]);
+
+    const user = await login(ctx, providers, "local", { identifier: "a", password: "b" });
+
+    expect(user.provider).toBe("local");
+  });
+
+  it("wraps an unexpected provider throw into AuthError(PROVIDER_ERROR)", async () => {
+    const flaky = fakeProvider("flaky", {
+      login: async () => {
+        throw new Error("boom");
+      },
+    });
+    const ctx = createContext({ secret: "s", providers: [flaky] });
+    const providers = new ProviderManager([flaky]);
+
+    await expect(login(ctx, providers, "flaky", {})).rejects.toMatchObject({
+      code: "PROVIDER_ERROR",
+    });
+  });
+});
