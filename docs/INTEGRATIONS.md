@@ -22,13 +22,15 @@
 | Discord OAuth | https://discord.com/developers/docs/topics/oauth2 | Roadmap |
 | WeChat 开放平台 | https://developers.weixin.qq.com/doc/ | Roadmap |
 
-## Plugin（数据库/缓存能力）
+## Plugin（存储：`plugins/storage`、`plugins/identity`）
 
 | 对接项目 | 官方文档 | 状态 |
 |---|---|---|
-| Prisma | https://www.prisma.io/docs | Roadmap（v0.4） |
-| Drizzle ORM | https://orm.drizzle.team/docs/overview | Roadmap（v0.4） |
-| Redis（ioredis） | https://redis.io/docs/latest/ | Roadmap（v0.4） |
+| better-sqlite3 | https://github.com/WiseLibs/better-sqlite3/blob/master/docs/api.md | MVP |
+| pg（node-postgres） | https://node-postgres.com/ | MVP |
+| MongoDB Node.js Driver | https://www.mongodb.com/docs/drivers/node/current/ | MVP |
+| Prisma | https://www.prisma.io/docs | Roadmap（未排期，关系型建模的备选方案） |
+| Drizzle ORM | https://orm.drizzle.team/docs/overview | Roadmap（未排期） |
 | Kysely | https://kysely.dev/docs/intro | Roadmap（未排期） |
 | TypeORM | https://typeorm.io/ | Roadmap（未排期） |
 | Mongoose | https://mongoosejs.com/docs/ | Roadmap（未排期） |
@@ -37,8 +39,8 @@
 
 | 对接项目 | 官方文档 | 状态 |
 |---|---|---|
-| JWT（jose） | https://github.com/panva/jose | MVP |
-| bcrypt | https://www.npmjs.com/package/bcrypt | MVP |
+| JWT（jose） | https://github.com/panva/jose | MVP，`AuthClient` session 签发/校验用 |
+| bcryptjs | https://github.com/dcodeIO/bcrypt.js | MVP，`LocalProvider` 密码哈希用（选纯 JS 实现，理由见 [BUILD.md](./BUILD.md)） |
 
 ---
 

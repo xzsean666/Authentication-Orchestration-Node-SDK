@@ -1,16 +1,22 @@
 # Auth SDK
 
-> Authentication Orchestration SDK for Node.js — 统一各种登录方式，输出统一的用户模型，不绑定数据库、不管 Session。
+> Authentication Orchestration SDK for Node.js — 统一各种登录方式，不管走哪个 Provider，都给你同一个内部 `id`、一个可校验的 session，以及一个可以按 id 读/改的 `metadata`。
 
-状态：**MVP 设计阶段**（v0.1，Local + Supabase）。当前仓库只有文档，尚无实现代码，详见 [docs/nextsession.md](./docs/nextsession.md)。
+状态：**v0.1 MVP 已实现**（Core + Local + Supabase + 统一身份/Session + SQLite/PostgreSQL/MongoDB 存储）。当前进度与待办见 [docs/nextsession.md](./docs/nextsession.md)。
 
 ---
 
 ## 这是什么
 
-Auth SDK 不是身份管理系统（IAM），也不是认证服务器。它是一个轻量、无状态的**认证编排层**：你的 Node.js 后端项目 `pnpm add` 它之后，用同一套 API 接入 Local 密码登录、Supabase、Firebase、Clerk、Auth0、GitHub/Google/Apple/Discord OAuth 等任意数量的登录方式，SDK 把它们统一转换成同一个 `AuthUser` 类型，剩下的（Session、用户表、权限）仍由你的业务系统决定。
+Auth SDK 不是身份管理系统（IAM），也不是认证服务器。它是一个轻量、可插拔的**认证编排层**：你的 Node.js 后端项目 `pnpm add` 它之后，用同一套 API 接入 Local 密码登录、Supabase、以后的 Firebase/Clerk/Auth0/GitHub/Google 等任意数量的登录方式。
 
-详细架构见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)。
+不管用户从哪个 Provider 登录，SDK 都会：
+
+1. 换算出一个**跨 Provider 稳定的内部 `id`**（同一个人不管走 Local 还是 Supabase，只要你希望，都能落到你自己数据库的同一条记录）。
+2. 签发一个 SDK 自己能校验的 **session（JWT）**。
+3. 维护一份可以按 `id` 读/改的 **`metadata`**（业务自定义属性，jsonb 式，浅合并更新）。
+
+存储后端可以是 **SQLite / PostgreSQL / MongoDB** 三选一，换数据库只改一行配置。详细架构见 [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md)。
 
 ---
 
@@ -22,33 +28,48 @@ Auth SDK 不是身份管理系统（IAM），也不是认证服务器。它是�
 pnpm add github:xzsean666/Authentication-Orchestration-Node-SDK#v0.1.0
 ```
 
-完整安装说明（含版本升级、`prepare` 自动构建原理）见 [docs/BUILD.md](./docs/BUILD.md)。
+完整安装说明（含版本升级、`prepare` 自动构建原理、SQLite 的 pnpm 构建脚本审批坑）见 [docs/BUILD.md](./docs/BUILD.md)。
 
 ## 使用
 
 ```ts
 import { AuthClient } from "auth-sdk";
+import { LocalProvider } from "auth-sdk/providers/local";
 import { SupabaseProvider } from "auth-sdk/providers/supabase";
+import { connectStorage, createLocalCredentialStore } from "auth-sdk/plugins/storage";
+import { createUserStore } from "auth-sdk/plugins/identity";
+
+// 存储只需要配一次：{ type, url } 三选一（sqlite / postgresql / mongodb）
+const storage = await connectStorage({ type: "postgresql", url: process.env.DATABASE_URL! });
 
 const auth = new AuthClient({
   secret: process.env.AUTH_SECRET!,
-  providers: [new SupabaseProvider({ url: "...", anonKey: "..." })],
+  userStore: createUserStore(storage),
+  providers: [
+    new LocalProvider(createLocalCredentialStore(storage.namespace("local_credentials"))),
+    new SupabaseProvider({ url: process.env.SUPABASE_URL!, anonKey: process.env.SUPABASE_ANON_KEY! }),
+  ],
 });
 
-const user = await auth.login("supabase", { identifier: "a@example.com", password: "hunter2" });
+// 不管走 local 还是 supabase，返回的都是同一套 { user, session }
+const { user, session } = await auth.login("local", { identifier: "a@example.com", password: "hunter2" });
+
+const current = await auth.verifySession(session);       // 校验 session + 取回最新 metadata
+await auth.updateMetadata(current.id, { plan: "pro" });   // 按 id 改 metadata（浅合并）
+const fresh = await auth.getUser(current.id);             // 按 id 查
 ```
 
-按需从子路径 import 用到的 Provider（`auth-sdk/providers/<name>`），未使用的 Provider 及其第三方依赖不会被打包进你的项目。
+按需从子路径 import 用到的 Provider/Plugin（`auth-sdk/providers/<name>`、`auth-sdk/plugins/<name>`），未使用的部分及其第三方依赖不会被打包进你的项目。
 
 ---
 
 ## 特性
 
 - **Provider-first**：新增登录方式不需要改动 SDK 核心。
-- **Plugin-first**：不绑定任何数据库/ORM，数据库能力完全可选。
-- **Stateless**：不管理 Session、用户表、权限，只负责"凭证 → 统一用户"。
+- **统一身份 + Session**：不管哪个 Provider 登录，都是同一套 `{ id, session, metadata }`，`verifySession`/`getUser`/`updateMetadata` 由 SDK 自己实现，不用每个项目重新造轮子。
+- **存储可插拔**：SQLite / PostgreSQL / MongoDB 三选一，一份连接配置搞定 Local 凭证存储和统一身份存储，换数据库不用改业务代码。
 - **TypeScript 全类型**，接口规格见 [docs/SPEC.md](./docs/SPEC.md)。
-- **按需引入**：子路径导出 + ESM/CJS 双格式，不用的 Provider 不进你的产物。
+- **按需引入**：子路径导出 + ESM/CJS 双格式，不用的 Provider/存储驱动不进你的产物。
 
 ---
 
@@ -69,8 +90,8 @@ const user = await auth.login("supabase", { identifier: "a@example.com", passwor
 
 | 版本 | 内容 |
 |---|---|
-| v0.1 | Local Password、Supabase |
-| v0.2 | GitHub、Google、Apple |
+| v0.1 | Local Password、Supabase、统一身份/Session、SQLite/PostgreSQL/MongoDB 存储 |
+| v0.2 | GitHub、Google、Apple OAuth |
 | v0.3 | Firebase、Clerk、Better Auth、Auth0 |
-| v0.4 | Prisma / Redis / Drizzle Plugin |
+| v0.4+ | Prisma/Drizzle 等 ORM 式存储（如果需要关系型建模而不是 KV） |
 | v0.5 | Passkey、WebAuthn、MFA、Magic Link、OTP |

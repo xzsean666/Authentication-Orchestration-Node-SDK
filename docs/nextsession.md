@@ -6,43 +6,53 @@
 
 ## 当前进度（2026-07-15）
 
-**Step 4（v0.1 MVP 实现）已完成**：Core、LocalProvider、SupabaseProvider、对应单元测试全部写完并通过验证。
+**v0.1 MVP 已完整实现并跑通端到端验证**，包括这一轮新增的"统一身份 + Session"层。
 
-已完成：
+### 这一轮（统一身份 + Session）做了什么，为什么做
 
-- 文档体系（`AGENTS.md`、`docs/ARCHITECTURE.md`、`docs/SPEC.md`、`docs/BUILD.md`、`docs/INTEGRATIONS.md`、`README.md`）。
-- 根配置：`package.json`（`exports` subpath map、`prepare` 自动构建脚本）、`tsconfig.json`、`tsup.config.ts`、`vitest.config.ts`、`.gitignore`。
-- `src/core/*`：`Types`、`Errors`、`Constants`、`Config`、`Context`、`ProviderManager`、`AuthClient`。
-- `src/providers/base/*`：`AuthProvider`、`PasswordProvider`、`OAuthProvider`（接口先行，v0.2 才用）、`TokenProvider`。
-- `src/providers/local/LocalProvider.ts`：存储通过注入回调（`findCredential`/`createCredential`），不直连数据库。
-- `src/providers/supabase/SupabaseProvider.ts`：依赖官方 `@supabase/supabase-js`（optional peerDependency）。
-- `src/auth/{login,register,verify}.ts` + 共享的 `invokeProvider.ts` 编排逻辑。
-- `src/adapters/bcrypt`、`src/adapters/logger`（v0.1 实际只用到这两个 Adapter，见 ARCHITECTURE.md 第 4/19 节的调整说明）。
-- 6 个测试文件、19 个用例，`pnpm typecheck` / `pnpm test` / `pnpm build` 全部通过。
+用户打断了原本"给 Local 密码接个数据库"的小计划，澄清真实目标：**不管用户从哪个 Provider 登录，都要拿到一个统一的内部 `id` 和一个 SDK 自己能校验的 session/JWT；用户自定义属性存在 `metadata`（jsonb 式）里，能按 id 读/改；存储用 KV 形式，可以多张表。** 目标是"装了这个 SDK，用户授权这一块就管完了"。
 
-## 实现过程中对文档做的修正（已同步回文档，不是代码与文档不一致）
+这导致了一次**方向性调整**：`docs/ARCHITECTURE.md` 第 2.3 节最初的"Stateless = SDK 完全不碰 Session"被修正为"SDK 不管 Session 的复杂语义（多设备下线、黑名单），但内置 JWT 签发/校验 + 统一用户身份记录"。`AuthClient.login/register/verify` 的返回值也从裸 `AuthUser` 变成 `{ user: IdentityRecord; session: string }`——因为项目还没发布任何 tag，这是零成本的破坏性调整，不存在旧版本兼容问题。
 
-- `AuthClient.login/register/verify` 的真实签名是 `(providerName, input)`，不是 ARCHITECTURE.md 初稿里的无参数示意——已更新 ARCHITECTURE.md 第 6 节、README.md、BUILD.md 的示例代码。
-- v0.1 实际只落地 `adapters/bcrypt` 和 `adapters/logger`；`jwt`/`crypto`/`fetch` 推迟到 v0.2 有 Provider 真正需要时再加——已更新 ARCHITECTURE.md 第 4/19 节。
-- `src/auth/refresh.ts`、`src/auth/logout.ts` 本轮未实现（`AuthProvider` 接口没有对应方法，SDK 又是 Stateless，语义不明确）——已在 ARCHITECTURE.md 第 4/6 节说明原因，留到有实际需求时再设计。
-- `package.json` 的 `exports` map 用的是 `.js`（ESM）/`.cjs`（CJS）扩展名，不是初稿里的 `.mjs`——因为 `"type": "module"` 下 tsup 的默认输出扩展名是这样；`import`/`require` 各自的 `.d.ts`/`.d.cts` 也分别在 exports 的对应分支里，不是共用一份顶层 `types`——已更新 ARCHITECTURE.md 第 16 节。
-- `typescript` 依赖从最初计划的最新版（7.x）降级固定到 `^5.7.3`：`rollup-plugin-dts`（tsup 内部用来生成 `.d.ts` 的库）与 TypeScript 7 不兼容，会在 `pnpm install` 的 `prepare` 构建阶段直接崩溃（`Cannot read properties of undefined (reading 'useCaseSensitiveFileNames')`）。这直接关系到"GitHub 直装 + 安装期自动构建"这个分发方式能不能用，所以选了兼容性更成熟的 5.x。
-- Local/Supabase 的 `login`/`register`/`verify` 都用 `PasswordCredential`/`TokenCredential` 而不是 `AuthProvider` 基础接口的 `unknown` 参数——这是靠 TypeScript 方法参数的双变（bivariant）检查过的，`implements` 时能编译通过，SPEC.md 里各 Provider 分类接口本来就是这样设计的。
+### 已完成
 
-## 待办任务（下一步，Roadmap 顺序）
+文档：`AGENTS.md`、`docs/{ARCHITECTURE,SPEC,BUILD,INTEGRATIONS,nextsession}.md`、`README.md`（本轮全部同步更新，不是只改代码）。
 
-1. **v0.2**：GitHub / Google / Apple OAuth Provider。这时候才需要真正实现 `adapters/fetch`（OAuth Provider 走 REST API）和 `adapters/crypto`（生成 `state` 参数）。
-2. **发布验证**：按 [BUILD.md](./BUILD.md) 第 3.2 节打 `v0.1.0` tag，在一个独立的空项目里真实执行一次 `pnpm add github:xzsean666/Authentication-Orchestration-Node-SDK#v0.1.0`，确认 `prepare` 脚本在全新环境（没有本仓库开发时缓存的 node_modules）下能正确构建。当前只在本仓库内验证过 `pnpm install`/`build`/`test`，还没有验证过"外部项目安装"这条链路本身。
-3. **CI**：目前没有配置 GitHub Actions，`pnpm typecheck`/`pnpm test`/`pnpm build` 都还只能手动跑，考虑加一个 CI workflow 在 push/PR 时跑这三个命令。
-4. **README 徽章**：README.md 里目前没放 CI/版本徽章（故意留空，避免编造不存在的徽章数据），CI 跑起来后可以补上。
+代码（`src/`）：
 
-## 风险 / 未知项
+- **Core**：`AuthClient`（新增 `verifySession`/`getUser`/`updateMetadata`，`login/register/verify` 返回 `{ user, session }`）、`ProviderManager`、`Config`（`userStore` 必填校验）、`Context`（新增 `jwt` adapter）、`Errors`、`Types`、`Constants`、`UserStore.ts`（`UserStore`/`IdentityRecord`/`FindOrCreateInput` 接口，Core 只定义不实现）。
+- **Adapter**：`bcrypt`（`bcryptjs`）、`logger`、**`jwt`（新增，`jose`，签发/校验 session token）**。
+- **Provider**：`LocalProvider`（存储通过注入的 `findCredential`/`createCredential` 回调）、`SupabaseProvider`（依赖官方 `@supabase/supabase-js`）。
+- **Plugin（新增）**：
+  - `plugins/storage`：`connectStorage({ type: "sqlite"|"postgresql"|"mongodb", url })` → `StorageConnection`，同一连接下用 `namespace(name)` 开多张 KV "表"。三个后端：`better-sqlite3`/`pg`/`mongodb`，都是 optional peerDependency。`createLocalCredentialStore(kv)` 把 KV 包装成 `LocalProvider` 需要的存储回调。
+  - `plugins/identity`：`createUserStore(storage)`，用两个 namespace（`auth_sdk_users`、`auth_sdk_identities`）实现 `UserStore`，`crypto.randomUUID()` 生成内部 id。
+- **`src/auth`**：`login`/`register`/`verify` 编排函数不变（仍只做 Provider 调度 + 错误包装，不知道 identity/session 的存在——这层是 `AuthClient` 自己叠加的）。
 
-- `secret`（`AuthClientConfig.secret`）目前只做"非空校验"，还没有任何地方真正使用它（v0.1 没有 Provider 需要签发/校验 JWT）。等 v0.2/v0.3 需要 JWT 时要回头确认这个字段的实际用途，可能需要重新设计。
-- `AuthError` 目前没有 HTTP status 映射，业务层如果想直接把 `AuthError` 转成 HTTP 响应码，需要自己维护一份 `code → status` 的映射表。是否要在 SDK 里提供这份映射尚未决定。
-- `LocalProvider` 的 `findCredential`/`createCredential` 回调约定尚未写进正式的"消费者集成示例"（比如配合 Prisma 怎么写），目前只在单元测试里用了一个内存 Map 示范，真实项目接入时可能需要一份更完整的示例代码。
-- `prepare` 脚本安装期构建这条链路本身还没有做过"外部项目真实安装"的端到端验证，见上面待办第 2 项。
+测试：59 个用例全部通过（`pnpm test`），包括 `sqliteConnection` 用真实内存数据库（不 mock）、`postgresConnection`/`mongoConnection` mock 对应驱动、`createUserStore`/`AuthClient` 覆盖"同一 Provider 身份复用同一个 id"、"metadata 浅合并不被覆盖"、"session 校验/篡改拒绝"等场景。
+
+`pnpm typecheck`/`pnpm test`/`pnpm build` 全绿，并针对**编译后的 `dist/` 产物**（不只是源码/单测）跑过一次端到端 smoke test：sqlite `:memory:` + LocalProvider + AuthClient，走 register → login（拿到 session）→ verifySession → updateMetadata → getUser → 重复登录验证 id 不变、metadata 不丢，全部符合预期。
+
+### 实现过程中的技术决策/踩坑（后续会话应该知道的）
+
+- **`better-sqlite3` 需要 pnpm 显式允许构建脚本**：pnpm 默认阻止依赖的 postinstall/build 脚本，`better-sqlite3` 的原生绑定编译会被静默跳过，运行时报 `Could not locate the bindings file`。解法是在 `package.json` 加 `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }`（本仓库已加）。**消费方项目如果用 `type: "sqlite"`，也需要在自己的 `package.json` 里加同样的配置**，这一点写进了 [BUILD.md 第 2.4 节](./BUILD.md)。
+- **`vi.mock` 里用箭头函数模拟需要 `new` 的构造函数会报 "is not a constructor"**——`pg.Pool`/`mongodb.MongoClient` 的 mock 必须用具名 `function` 而不是箭头函数。
+- **`UserStore.updateMetadata`/`getById` 返回 `null` 而不是抛错**，找不到记录时是否报错由 `AuthClient` 决定（转换成 `AuthError("USER_NOT_FOUND")`）——这样 Plugin 实现本身不依赖 `AuthError`，职责分层更干净。
+
+### 待办（下一步，按优先级）
+
+1. **v0.2：GitHub/Google/Apple OAuth Provider**。这时候 `adapters/fetch`（OAuth Provider 走 REST API）和 `adapters/crypto`（生成 `state` 参数）才有真实用途，之前一直推迟着没做。
+2. **发布验证**：打 `v0.1.0` tag，在一个独立的空项目里真实执行一次 `pnpm add github:xzsean666/Authentication-Orchestration-Node-SDK#v0.1.0`，确认 `prepare` 脚本在全新环境下能正确构建——这一步至今没做过，只在本仓库内部验证过。
+3. **CI**：目前没有 GitHub Actions，`pnpm typecheck`/`pnpm test`/`pnpm build` 都还只能手动跑。
+4. **ESLint/格式化**：`pnpm lint` 脚本目前不存在。
+
+### 风险 / 未知项
+
+- **JWT session 没有撤销/黑名单机制**：`verifySession` 只依赖 JWT 的 `exp` 过期和 `UserStore` 里这条 `IdentityRecord` 是否还存在。如果业务需要"立即使某个 session 失效"（比如用户改密码后踢掉所有旧登录），目前做不到，需要额外设计（比如给 JWT 加一个版本号字段，`UserStore` 存当前版本号，`verifySession` 比对）。
+- **Storage 层是最小可用实现，没有生产级配置**：`pg.Pool`、`MongoClient` 都用默认连接池参数，没有暴露超时/池大小/重试策略的配置项。
+- **`updateMetadata` 是浅合并，不支持删除某个 key**（只能覆盖成 `undefined`，不能真正从对象里删掉）——如果业务需要"彻底删除某个 metadata 字段"，目前的 API 不支持，需要单独设计。
+- **`namespace` 名的白名单校验**（`/^[a-zA-Z0-9_]+$/`）目前只在三个 Storage 后端里各自实现了一遍，没有抽出共享工具之外的进一步复用检查——如果以后新增第四种数据库后端，容易漏掉这个校验，需要留意。
+- **`AuthClientConfig.userStore` 必填**：这是本轮刻意做的破坏性设计决定（不保留"无身份层"的旧模式），如果以后确实有人只想要"纯 Provider 调度，不要身份/Session"，需要重新讨论是否值得为此增加可选路径。
 
 ## 下一步动作
 
-等待用户决定：是继续做 v0.2（GitHub/Google/Apple OAuth）的架构设计与实现，还是先做发布验证（打 tag + 外部项目试装）。
+等用户决定：先做 v0.2（OAuth Provider）、先做发布验证（打 tag + 真实外部项目安装），还是先补 CI/lint。

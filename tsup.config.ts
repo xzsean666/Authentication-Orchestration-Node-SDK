@@ -5,6 +5,8 @@ export default defineConfig({
     index: "src/index.ts",
     "providers/local/index": "src/providers/local/index.ts",
     "providers/supabase/index": "src/providers/supabase/index.ts",
+    "plugins/storage/index": "src/plugins/storage/index.ts",
+    "plugins/identity/index": "src/plugins/identity/index.ts",
   },
   format: ["esm", "cjs"],
   dts: true,

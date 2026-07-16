@@ -19,6 +19,14 @@
     "./providers/supabase": {
       "import": { "types": "./dist/providers/supabase/index.d.ts", "default": "./dist/providers/supabase/index.js" },
       "require": { "types": "./dist/providers/supabase/index.d.cts", "default": "./dist/providers/supabase/index.cjs" }
+    },
+    "./plugins/storage": {
+      "import": { "types": "./dist/plugins/storage/index.d.ts", "default": "./dist/plugins/storage/index.js" },
+      "require": { "types": "./dist/plugins/storage/index.d.cts", "default": "./dist/plugins/storage/index.cjs" }
+    },
+    "./plugins/identity": {
+      "import": { "types": "./dist/plugins/identity/index.d.ts", "default": "./dist/plugins/identity/index.js" },
+      "require": { "types": "./dist/plugins/identity/index.d.cts", "default": "./dist/plugins/identity/index.cjs" }
     }
   },
   "main": "./dist/index.cjs",
@@ -35,21 +43,44 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "bcryptjs": "^3.0.3"
+    "bcryptjs": "^3.0.3",
+    "jose": "^6.2.3"
   },
   "peerDependencies": {
-    "@supabase/supabase-js": "^2.110.5"
+    "@supabase/supabase-js": "^2.110.5",
+    "better-sqlite3": "^12.11.1",
+    "mongodb": "^7.5.0",
+    "pg": "^8.22.0"
   },
   "peerDependenciesMeta": {
     "@supabase/supabase-js": {
+      "optional": true
+    },
+    "better-sqlite3": {
+      "optional": true
+    },
+    "mongodb": {
+      "optional": true
+    },
+    "pg": {
       "optional": true
     }
   },
   "devDependencies": {
     "@supabase/supabase-js": "^2.110.5",
+    "@types/better-sqlite3": "^7.6.13",
     "@types/node": "^26.1.1",
+    "@types/pg": "^8.20.0",
+    "better-sqlite3": "^12.11.1",
+    "mongodb": "^7.5.0",
+    "pg": "^8.22.0",
     "tsup": "^8.5.1",
     "typescript": "^5.7.3",
     "vitest": "^4.1.10"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "better-sqlite3"
+    ]
   }
 }

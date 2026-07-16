@@ -13,6 +13,10 @@ export function validateConfig(config: AuthClientConfig): AuthClientConfig {
     throw new Error("AuthClientConfig.providers must not be empty");
   }
 
+  if (!config.userStore) {
+    throw new Error("AuthClientConfig.userStore is required");
+  }
+
   const seenNames = new Set<string>();
   for (const provider of config.providers) {
     if (seenNames.has(provider.name)) {

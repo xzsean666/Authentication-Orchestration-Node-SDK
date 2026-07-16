@@ -6,8 +6,9 @@
 
 ## 1. 环境要求
 
-- Node.js：与本仓库 `package.json` 中 `engines.node` 保持一致（待 Step 4 落地时确定具体版本，建议 LTS）。
+- Node.js `>= 18`（`package.json` 的 `engines.node`）。
 - 包管理器：pnpm（本项目及推荐的消费方项目都使用 pnpm，不使用 npm/yarn）。
+- 如果要用 `plugins/storage` 的 `type: "sqlite"` 后端（`better-sqlite3`），见第 2.4 节的 pnpm 构建脚本审批说明——这是一个真实会踩到的坑，不是理论风险。
 
 ---
 
@@ -50,30 +51,59 @@ pnpm 在处理 git 依赖时，会在本地拉取该 tag 对应的源码、安�
 
 ```ts
 import { AuthClient } from "auth-sdk";
+import { LocalProvider } from "auth-sdk/providers/local";
 import { SupabaseProvider } from "auth-sdk/providers/supabase";
+import { connectStorage, createLocalCredentialStore } from "auth-sdk/plugins/storage";
+import { createUserStore } from "auth-sdk/plugins/identity";
+
+// 一份数据库连接，同时喂 Local 密码存储和统一用户身份存储
+const storage = await connectStorage({ type: "postgresql", url: process.env.DATABASE_URL! });
 
 const auth = new AuthClient({
   secret: process.env.AUTH_SECRET!,
-  providers: [new SupabaseProvider({ url: process.env.SUPABASE_URL!, anonKey: process.env.SUPABASE_ANON_KEY! })],
+  userStore: createUserStore(storage),
+  providers: [
+    new LocalProvider(createLocalCredentialStore(storage.namespace("local_credentials"))),
+    new SupabaseProvider({ url: process.env.SUPABASE_URL!, anonKey: process.env.SUPABASE_ANON_KEY! }),
+  ],
 });
 
-const user = await auth.login("supabase", { identifier: "a@example.com", password: "hunter2" });
+// 不管走 local 还是 supabase，都拿到同一套 { user, session }
+const { user, session } = await auth.login("local", { identifier: "a@example.com", password: "hunter2" });
+
+const current = await auth.verifySession(session);       // 校验 session，取回最新 metadata
+await auth.updateMetadata(current.id, { plan: "pro" });   // 按 id 改 metadata（浅合并）
+const fresh = await auth.getUser(current.id);             // 按 id 查
 ```
 
-只 import 用到的 Provider 子路径。`SupabaseProvider` 依赖官方 `@supabase/supabase-js`，作为 optional peerDependency 声明——用到它时需要额外 `pnpm add @supabase/supabase-js`；未使用的 Provider 对应的第三方依赖不需要安装。
+只 import 用到的 Provider/Plugin 子路径。`SupabaseProvider` 依赖官方 `@supabase/supabase-js`；三种存储后端分别依赖 `better-sqlite3`/`pg`/`mongodb`——全部是 optional peerDependency，只需要装你实际用到的那一个。
+
+### 2.4 用 SQLite 存储时的一个坑：pnpm 默认阻止原生模块的构建脚本
+
+`better-sqlite3` 需要在安装期编译/下载原生绑定，而 pnpm 出于安全考虑，默认**不会**自动运行依赖的构建脚本（即使你已经 `pnpm add` 成功，运行时也会报 `Could not locate the bindings file`）。本仓库自己开发时就踩过这个坑，解法是在**你自己项目**的 `package.json` 里显式允许：
+
+```jsonc
+{
+  "pnpm": {
+    "onlyBuiltDependencies": ["better-sqlite3"]
+  }
+}
+```
+
+或者交互式运行 `pnpm approve-builds` 手动勾选。这一步只有用到 `type: "sqlite"` 时才需要——`postgresql`/`mongodb` 的驱动都是纯 JS/无需编译的，不受影响。
 
 ---
 
 ## 3. 维护者：仓库内部开发
 
-> 以下命令是约定，具体脚本实现留待 Step 4（代码实现阶段）落地。
-
 | 命令 | 用途 |
 |---|---|
 | `pnpm install` | 安装本仓库开发依赖 |
-| `pnpm build` | 构建 `src/` 为 `dist/`（ESM + CJS + `.d.ts`），建议使用 tsup |
-| `pnpm test` | 运行单元测试，建议使用 Vitest |
-| `pnpm lint` | 静态检查 |
+| `pnpm build` | 用 tsup 构建 `src/` 为 `dist/`（ESM + CJS + `.d.ts`/`.d.cts`） |
+| `pnpm test` | 用 Vitest 跑单元测试 |
+| `pnpm typecheck` | `tsc --noEmit`，只做类型检查不产出文件 |
+
+暂无 `pnpm lint` 脚本（未接 ESLint/Biome 之类的工具），见 [nextsession.md](./nextsession.md) 的待办。
 
 ### 3.1 双输出格式
 

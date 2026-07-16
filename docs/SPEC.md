@@ -36,10 +36,62 @@ class AuthError extends Error {
 
 ```ts
 interface AuthClientConfig {
-  secret: string; // 用于 JWT 等 Adapter 的签名密钥
+  secret: string; // JwtAdapter 的签名密钥
   providers: AuthProvider[];
+  userStore: UserStore; // 必填，见第 1.4 节
+  session?: { expiresIn?: string }; // 可选，默认 "7d"
 }
 ```
+
+### 1.4 `UserStore` / `IdentityRecord`
+
+Core 只定义这两个类型（`src/core/UserStore.ts`），不实现——具体实现是 Plugin 层的 `createUserStore`（`src/plugins/identity`）。这是 `AuthClient` 把"任意 Provider 的 `AuthUser`"换算成"跨 Provider 稳定的内部身份"的契约。
+
+```ts
+interface FindOrCreateInput {
+  provider: string;
+  providerUserId: string;
+  email?: string;
+  phone?: string;
+  username?: string;
+  avatar?: string;
+  metadata?: Record<string, unknown>;
+}
+
+interface IdentityRecord {
+  id: string; // 内部生成（crypto.randomUUID()），跨 Provider 稳定
+  provider: string;
+  providerUserId: string;
+  email?: string;
+  phone?: string;
+  username?: string;
+  avatar?: string;
+  metadata: Record<string, unknown>; // 非 optional：找不到时默认 {}
+}
+
+interface UserStore {
+  findOrCreate(input: FindOrCreateInput): Promise<IdentityRecord>;
+  getById(id: string): Promise<IdentityRecord | null>;
+  updateMetadata(id: string, patch: Record<string, unknown>): Promise<IdentityRecord | null>;
+}
+```
+
+契约：
+
+- `findOrCreate` 按 `provider + providerUserId` 查找：找到就返回已有记录（`email`/`phone`/`username`/`avatar` 会用本次传入的值刷新，**`metadata` 绝不在这里被覆盖**）；找不到就创建一条新记录，`metadata` 用传入值（默认 `{}`）。
+- `updateMetadata` 是**浅合并**（`{ ...existing.metadata, ...patch }`），不是整体覆盖——`patch` 里没提到的字段保持不变。传整个新对象进去如果想清空某个字段，需要显式把该字段设为 `undefined`。
+- `getById`/`updateMetadata` 找不到对应 `id` 时返回 `null`，不抛错——是否转换成 `AuthError("USER_NOT_FOUND")` 由调用方（`AuthClient`）决定，`UserStore` 实现本身不依赖 `AuthError`。
+
+### 1.5 `JwtAdapter`
+
+```ts
+interface JwtAdapter {
+  sign(payload: Record<string, unknown>, expiresIn: string): Promise<string>;
+  verify(token: string): Promise<Record<string, unknown>>;
+}
+```
+
+`AuthClient` 用它给 `{ sub: identityRecord.id }` 签名/校验 session token。`verify` 内部把 `jose` 的错误转换成 `AuthError`：过期 → `TOKEN_EXPIRED`，其它任何校验失败（签名不对、格式不对、缺 `sub`）→ `TOKEN_INVALID`。
 
 ---
 
@@ -141,13 +193,15 @@ interface TokenProvider extends AuthProvider {
 
 | 模块 | Purpose | Input | Output | Dependencies |
 |---|---|---|---|---|
-| `AuthClient` | SDK 唯一入口，调度到正确的 Provider | `AuthClientConfig` | 无状态方法：`login/register/verify/logout` 返回 `Promise<AuthUser>` | `ProviderManager`、`Context` |
+| `AuthClient` | SDK 唯一入口：调度 Provider + 统一身份/session 编排 | `AuthClientConfig` | `login/register/verify` → `Promise<{ user: IdentityRecord; session: string }>`；`verifySession/getUser/updateMetadata` | `ProviderManager`、`Context`、`UserStore` |
 | `ProviderManager` | Provider 生命周期管理 | 构造时传入 `AuthProvider[]` | `get(name): AuthProvider`、`has(name): boolean` | 无（纯内存 Map） |
-| `Context` | 跨模块共享基础能力 | `AuthClientConfig` | `{ config, logger, jwt, crypto, fetch }` | Adapter 层 |
+| `Context` | 跨模块共享基础能力 | `AuthClientConfig` | `{ config, logger, jwt }` | Adapter 层 |
 | `Config` | 校验并规范化用户传入的配置 | 原始配置对象 | `AuthClientConfig`（校验后） | `Errors`、`Types` |
 | `Errors` | 统一错误类型与错误码 | - | `AuthError`、`AuthErrorCode` | 无 |
 | Provider（各实现） | 把某个具体认证方式转换为 `AuthUser` | 该 Provider 自身的 Credential 类型 | `Promise<AuthUser>` | `providers/base` 接口 + `adapters/*` |
-| Adapter（各实现） | 封装单一第三方基础能力 | 因 Adapter 而异（如 `JwtAdapter.sign(payload)`） | 因 Adapter 而异 | 对应第三方库（如 `jose`、`bcrypt`） |
+| Adapter（各实现） | 封装单一第三方基础能力 | 因 Adapter 而异（如 `JwtAdapter.sign(payload)`） | 因 Adapter 而异 | 对应第三方库（如 `jose`、`bcryptjs`） |
+| `StorageConnection`（各实现） | 连接一个数据库，按 namespace 开 KV "表" | `url` | `namespace(name): KeyValueStore` | `better-sqlite3`/`pg`/`mongodb`（按需） |
+| `createUserStore` | 用 `StorageConnection` 实现 `UserStore` | `StorageConnection` | `UserStore` | `plugins/storage` |
 
 ---
 
@@ -160,3 +214,33 @@ interface TokenProvider extends AuthProvider {
 - 文件名与其导出的主类型同名：`AuthClient.ts` 导出 `AuthClient`。
 - Provider 目录名使用小写厂商名（`github`、`supabase`），目录内主类名使用帕斯卡命名 + `Provider` 后缀（`GithubProvider`、`SupabaseProvider`）。
 - 错误码使用全大写 SCREAMING_SNAKE_CASE，见第 3 节。
+
+---
+
+## 6. `KeyValueStore` / `StorageConnection`
+
+```ts
+interface KeyValueStore<T = unknown> {
+  get(key: string): Promise<T | null>;
+  set(key: string, value: T): Promise<void>;
+}
+
+interface StorageConnection {
+  namespace<T = unknown>(name: string): KeyValueStore<T>;
+  close(): Promise<void>;
+}
+
+type StorageConfig =
+  | { type: "sqlite"; url: string }
+  | { type: "postgresql"; url: string }
+  | { type: "mongodb"; url: string };
+
+function connectStorage(config: StorageConfig): Promise<StorageConnection>;
+```
+
+契约：
+
+- 同一个 `StorageConnection` 上多次调用 `namespace(name)`（相同的 `name`）必须复用同一张底层表/collection，不同 `name` 之间数据互不影响。
+- `namespace(name)` 里的 `name` 会被拼进 SQL 建表语句（SQL 标识符无法参数化绑定），实现必须对 `name` 做白名单校验（`/^[a-zA-Z0-9_]+$/`），不合法直接抛错。
+- 对应驱动包（`better-sqlite3`/`pg`/`mongodb`）未安装时，`connectStorage` 必须抛出包含 `pnpm add <driver>` 提示的清晰错误，不能让原始的 `Cannot find module` 直接冒泡。
+- `close()` 释放底层连接/连接池（sqlite 的 `db.close()`、pg 的 `pool.end()`、mongo 的 `client.close()`）。
