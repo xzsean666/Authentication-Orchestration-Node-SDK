@@ -61,6 +61,8 @@ const fresh = await auth.getUser(current.id);             // 按 id 查
 
 按需从子路径 import 用到的 Provider/Plugin（`auth-sdk/providers/<name>`、`auth-sdk/plugins/<name>`），未使用的部分及其第三方依赖不会被打包进你的项目。
 
+一个可以直接跑起来的完整例子（独立项目，真实通过 GitHub 安装）见 [`examples/basic-local-auth`](./examples/basic-local-auth)。
+
 ---
 
 ## 特性

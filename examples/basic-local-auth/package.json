@@ -1,0 +1,17 @@
+{
+  "name": "example-basic-local-auth",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "隔离的消费方项目：验证 pnpm add github:...#v0.1.0 这条安装链路本身是否可用",
+  "scripts": {
+    "start": "node index.mjs"
+  },
+  "dependencies": {
+    "auth-sdk": "github:xzsean666/Authentication-Orchestration-Node-SDK#v0.1.0",
+    "better-sqlite3": "^12.11.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["better-sqlite3"]
+  }
+}

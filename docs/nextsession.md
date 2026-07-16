@@ -32,6 +32,16 @@
 
 `pnpm typecheck`/`pnpm test`/`pnpm build` 全绿，并针对**编译后的 `dist/` 产物**（不只是源码/单测）跑过一次端到端 smoke test：sqlite `:memory:` + LocalProvider + AuthClient，走 register → login（拿到 session）→ verifySession → updateMetadata → getUser → 重复登录验证 id 不变、metadata 不丢，全部符合预期。
 
+### 发布验证（本轮新增，"待办"里的第 2 项已经做完）
+
+- 代码已 push 到 `origin/main`，并打了 `v0.1.0` tag（`git tag v0.1.0` + `git push origin v0.1.0`）。
+- 新增 `examples/basic-local-auth/`：一个**完全独立**的消费方项目（自己的 `package.json`/`node_modules`/`pnpm-lock.yaml`），`pnpm add`（其实是 `dependencies` 里直接写 `"auth-sdk": "github:xzsean666/Authentication-Orchestration-Node-SDK#v0.1.0"`）+ `pnpm install` 真实验证了一遍完整链路：
+  1. pnpm 从 GitHub 拉取 `v0.1.0` tag 对应源码。
+  2. `prepare` 脚本在安装期自动跑 `tsup` 构建，产出 `dist/`。
+  3. `auth-sdk`、`auth-sdk/providers/local`、`auth-sdk/plugins/storage`、`auth-sdk/plugins/identity` 四个子路径全部能正常 import。
+  4. 用 SQLite（`:memory:`）走了一遍 register → login → verifySession → updateMetadata → getUser → 重复登录 → 错误密码 → 篡改 session，8 个断言全部通过。
+- 结论：**GitHub 直装 + 安装期自动构建这条分发链路，在真实隔离环境下确认可用**，不再是"只在本仓库里验证过"的状态。运行方式见 `examples/basic-local-auth/README.md`。
+
 ### 实现过程中的技术决策/踩坑（后续会话应该知道的）
 
 - **`better-sqlite3` 需要 pnpm 显式允许构建脚本**：pnpm 默认阻止依赖的 postinstall/build 脚本，`better-sqlite3` 的原生绑定编译会被静默跳过，运行时报 `Could not locate the bindings file`。解法是在 `package.json` 加 `"pnpm": { "onlyBuiltDependencies": ["better-sqlite3"] }`（本仓库已加）。**消费方项目如果用 `type: "sqlite"`，也需要在自己的 `package.json` 里加同样的配置**，这一点写进了 [BUILD.md 第 2.4 节](./BUILD.md)。
@@ -41,9 +51,9 @@
 ### 待办（下一步，按优先级）
 
 1. **v0.2：GitHub/Google/Apple OAuth Provider**。这时候 `adapters/fetch`（OAuth Provider 走 REST API）和 `adapters/crypto`（生成 `state` 参数）才有真实用途，之前一直推迟着没做。
-2. **发布验证**：打 `v0.1.0` tag，在一个独立的空项目里真实执行一次 `pnpm add github:xzsean666/Authentication-Orchestration-Node-SDK#v0.1.0`，确认 `prepare` 脚本在全新环境下能正确构建——这一步至今没做过，只在本仓库内部验证过。
-3. **CI**：目前没有 GitHub Actions，`pnpm typecheck`/`pnpm test`/`pnpm build` 都还只能手动跑。
-4. **ESLint/格式化**：`pnpm lint` 脚本目前不存在。
+2. **CI**：目前没有 GitHub Actions，`pnpm typecheck`/`pnpm test`/`pnpm build` 都还只能手动跑；`examples/basic-local-auth` 也还没接进 CI，理想情况下每次改动都应该重新跑一遍这个安装验证。
+3. **ESLint/格式化**：`pnpm lint` 脚本目前不存在。
+4. **PostgreSQL/MongoDB 的 examples**：目前只验证了 SQLite 这条路径（不需要额外起服务，最简单）。PostgreSQL/MongoDB 的存储后端仍然只在 mock 测试里验证过，没有对着真实数据库实例跑过。
 
 ### 风险 / 未知项
 
@@ -55,4 +65,4 @@
 
 ## 下一步动作
 
-等用户决定：先做 v0.2（OAuth Provider）、先做发布验证（打 tag + 真实外部项目安装），还是先补 CI/lint。
+发布验证已经做完，等用户决定：先做 v0.2（OAuth Provider），还是先补 CI/lint/PostgreSQL-MongoDB 的 examples。
