@@ -17,6 +17,8 @@ export interface IdentityRecord {
   username?: string;
   avatar?: string;
   metadata: Record<string, unknown>;
+  /** 每次 revokeSessions 调用 +1；AuthClient 签发/校验 session 时携带并比对，用于使旧 session 失效。 */
+  tokenVersion: number;
 }
 
 /**
@@ -28,4 +30,6 @@ export interface UserStore {
   findOrCreate(input: FindOrCreateInput): Promise<IdentityRecord>;
   getById(id: string): Promise<IdentityRecord | null>;
   updateMetadata(id: string, patch: Record<string, unknown>): Promise<IdentityRecord | null>;
+  /** tokenVersion + 1，使这个 id 之前签发的所有 session 立即失效。 */
+  revokeSessions(id: string): Promise<IdentityRecord | null>;
 }

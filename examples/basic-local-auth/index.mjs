@@ -21,12 +21,19 @@ const userStore = createUserStore(storage);
 const local = new LocalProvider(createLocalCredentialStore(storage.namespace("local_credentials")));
 
 const auth = new AuthClient({
-  secret: "example-secret",
+  secret: "example-secret-that-is-at-least-32-characters-long",
   userStore,
   providers: [local],
 });
 
 await auth.register("local", { identifier: "a@example.com", password: "hunter2" });
+
+try {
+  await auth.register("local", { identifier: "a@example.com", password: "attacker-password" });
+  assert(false, "重复注册同一个 identifier 应该被拒绝");
+} catch (error) {
+  assert(error.code === "IDENTIFIER_TAKEN", "重复注册抛出 AuthError(IDENTIFIER_TAKEN)，不覆盖原密码");
+}
 
 const { user, session } = await auth.login("local", {
   identifier: "a@example.com",
@@ -50,7 +57,17 @@ try {
   await auth.login("local", { identifier: "a@example.com", password: "wrong" });
   assert(false, "错误密码应该被拒绝");
 } catch (error) {
-  assert(error.code === "INVALID_PASSWORD", "错误密码抛出 AuthError(INVALID_PASSWORD)");
+  assert(error.code === "INVALID_CREDENTIALS", "错误密码抛出 AuthError(INVALID_CREDENTIALS)");
+}
+
+try {
+  await auth.login("local", { identifier: "no-such-user@example.com", password: "hunter2" });
+  assert(false, "不存在的账号应该被拒绝");
+} catch (error) {
+  assert(
+    error.code === "INVALID_CREDENTIALS",
+    "不存在的账号与错误密码返回同一个错误码（不泄露账号是否存在）",
+  );
 }
 
 try {
@@ -59,6 +76,17 @@ try {
 } catch (error) {
   assert(error.code === "TOKEN_INVALID", "篡改的 session 抛出 AuthError(TOKEN_INVALID)");
 }
+
+await auth.revokeSessions(current.id);
+try {
+  await auth.verifySession(session);
+  assert(false, "撤销后的旧 session 应该被拒绝");
+} catch (error) {
+  assert(error.code === "SESSION_REVOKED", "revokeSessions() 之后旧 session 抛出 AuthError(SESSION_REVOKED)");
+}
+const relogin = await auth.login("local", { identifier: "a@example.com", password: "hunter2" });
+assert(relogin.user.id === user.id, "撤销后重新登录仍拿到同一个 id");
+await auth.verifySession(relogin.session);
 
 await storage.close();
 

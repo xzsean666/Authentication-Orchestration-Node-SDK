@@ -16,8 +16,8 @@ export function createLocalCredentialStore(
         providerUserId: identifier,
         email: identifier,
       };
-      await kv.set(identifier, { passwordHash, user });
-      return user;
+      const created = await kv.setIfNotExists(identifier, { passwordHash, user });
+      return created ? user : null;
     },
   };
 }

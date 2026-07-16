@@ -3,6 +3,8 @@ import { validateConfig } from "./Config.js";
 import type { AuthProvider } from "../providers/base/AuthProvider.js";
 import type { UserStore } from "./UserStore.js";
 
+const VALID_SECRET = "x".repeat(32);
+
 function fakeProvider(name: string): AuthProvider {
   return {
     name,
@@ -14,9 +16,10 @@ function fakeProvider(name: string): AuthProvider {
 
 function fakeUserStore(): UserStore {
   return {
-    findOrCreate: async (input) => ({ id: "1", metadata: {}, ...input }),
+    findOrCreate: async (input) => ({ id: "1", metadata: {}, tokenVersion: 0, ...input }),
     getById: async () => null,
     updateMetadata: async () => null,
+    revokeSessions: async () => null,
   };
 }
 
@@ -27,16 +30,26 @@ describe("validateConfig", () => {
     ).toThrow(/secret/);
   });
 
+  it("throws when secret is shorter than the minimum length", () => {
+    expect(() =>
+      validateConfig({
+        secret: "too-short",
+        providers: [fakeProvider("local")],
+        userStore: fakeUserStore(),
+      }),
+    ).toThrow(/at least 32 characters/);
+  });
+
   it("throws when providers is empty", () => {
     expect(() =>
-      validateConfig({ secret: "s", providers: [], userStore: fakeUserStore() }),
+      validateConfig({ secret: VALID_SECRET, providers: [], userStore: fakeUserStore() }),
     ).toThrow(/providers/);
   });
 
   it("throws when userStore is missing", () => {
     expect(() =>
       validateConfig({
-        secret: "s",
+        secret: VALID_SECRET,
         providers: [fakeProvider("local")],
         userStore: undefined as never,
       }),
@@ -46,7 +59,7 @@ describe("validateConfig", () => {
   it("throws on duplicate provider names", () => {
     expect(() =>
       validateConfig({
-        secret: "s",
+        secret: VALID_SECRET,
         providers: [fakeProvider("local"), fakeProvider("local")],
         userStore: fakeUserStore(),
       }),
@@ -54,7 +67,7 @@ describe("validateConfig", () => {
   });
 
   it("returns the config unchanged when valid", () => {
-    const config = { secret: "s", providers: [fakeProvider("local")], userStore: fakeUserStore() };
+    const config = { secret: VALID_SECRET, providers: [fakeProvider("local")], userStore: fakeUserStore() };
     expect(validateConfig(config)).toBe(config);
   });
 });

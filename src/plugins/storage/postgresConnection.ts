@@ -43,6 +43,16 @@ export async function connectPostgres(url: string): Promise<StorageConnection> {
             [key, JSON.stringify(value)],
           );
         },
+        async setIfNotExists(key, value) {
+          await ensureTable(name);
+          const result = await pool.query(
+            `INSERT INTO "${name}" (key, value) VALUES ($1, $2::jsonb)
+             ON CONFLICT (key) DO NOTHING
+             RETURNING key`,
+            [key, JSON.stringify(value)],
+          );
+          return (result.rowCount ?? 0) > 0;
+        },
       };
     },
 

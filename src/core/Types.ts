@@ -1,4 +1,5 @@
 import type { AuthProvider } from "../providers/base/AuthProvider.js";
+import type { RateLimiter } from "./RateLimiter.js";
 import type { UserStore } from "./UserStore.js";
 
 export interface AuthUser {
@@ -21,4 +22,6 @@ export interface AuthClientConfig {
   providers: AuthProvider[];
   userStore: UserStore;
   session?: SessionConfig;
+  /** 可选：login() 的频率限制钩子，不配置则不限流。 */
+  rateLimiter?: RateLimiter;
 }

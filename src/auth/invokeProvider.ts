@@ -18,7 +18,11 @@ export async function invokeProvider(
     if (error instanceof AuthError) {
       throw error;
     }
-    ctx.logger.error(`${actionName} failed for provider "${providerName}"`, { error });
+    // 只记录安全的摘要字段，不把原始 error（可能内嵌第三方响应体/凭证相关 cause）整体打进日志。
+    ctx.logger.error(`${actionName} failed for provider "${providerName}"`, {
+      errorName: error instanceof Error ? error.name : typeof error,
+      errorMessage: error instanceof Error ? error.message : String(error),
+    });
     throw new AuthError("PROVIDER_ERROR", `Provider "${providerName}" ${actionName} failed`, {
       provider: providerName,
       cause: error,

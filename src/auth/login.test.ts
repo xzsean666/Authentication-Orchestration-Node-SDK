@@ -16,9 +16,10 @@ function fakeProvider(name: string, behavior: Partial<AuthProvider> = {}): AuthP
 }
 
 const fakeUserStore: UserStore = {
-  findOrCreate: async (input) => ({ id: "1", metadata: {}, ...input }),
+  findOrCreate: async (input) => ({ id: "1", metadata: {}, tokenVersion: 0, ...input }),
   getById: async () => null,
   updateMetadata: async () => null,
+  revokeSessions: async () => null,
 };
 
 describe("auth/login", () => {

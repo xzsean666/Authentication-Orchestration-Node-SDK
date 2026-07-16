@@ -4,6 +4,7 @@ export { AuthError } from "./core/Errors.js";
 export type { AuthErrorCode } from "./core/Errors.js";
 export type { AuthUser, AuthClientConfig, SessionConfig } from "./core/Types.js";
 export type { UserStore, IdentityRecord, FindOrCreateInput } from "./core/UserStore.js";
+export type { RateLimiter } from "./core/RateLimiter.js";
 export { ProviderManager } from "./core/ProviderManager.js";
 
 export type {

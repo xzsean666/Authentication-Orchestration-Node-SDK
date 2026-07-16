@@ -33,6 +33,19 @@ export async function connectMongo(url: string): Promise<StorageConnection> {
         async set(key, value) {
           await collection.updateOne({ _id: key }, { $set: { value } }, { upsert: true });
         },
+        async setIfNotExists(key, value) {
+          try {
+            await collection.insertOne({ _id: key, value });
+            return true;
+          } catch (error) {
+            const isDuplicateKeyError =
+              typeof error === "object" && error !== null && "code" in error && error.code === 11000;
+            if (isDuplicateKeyError) {
+              return false;
+            }
+            throw error;
+          }
+        },
       };
     },
 

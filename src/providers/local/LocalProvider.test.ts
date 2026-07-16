@@ -9,6 +9,7 @@ function createInMemoryLocalProvider() {
       return store.get(identifier) ?? null;
     },
     async createCredential(identifier, passwordHash) {
+      if (store.has(identifier)) return null;
       const user = { provider: "local", providerUserId: identifier, email: identifier };
       store.set(identifier, { passwordHash, user });
       return user;
@@ -37,20 +38,36 @@ describe("LocalProvider", () => {
     expect(user.providerUserId).toBe("a@example.com");
   });
 
-  it("rejects an incorrect password with INVALID_PASSWORD", async () => {
+  it("rejects an incorrect password with INVALID_CREDENTIALS", async () => {
     const { provider } = createInMemoryLocalProvider();
     await provider.register({ identifier: "a@example.com", password: "hunter2" });
 
     await expect(
       provider.login({ identifier: "a@example.com", password: "wrong" }),
-    ).rejects.toMatchObject({ code: "INVALID_PASSWORD" });
+    ).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
   });
 
-  it("rejects an unknown identifier with USER_NOT_FOUND", async () => {
+  it("rejects an unknown identifier with the same INVALID_CREDENTIALS code (no user enumeration)", async () => {
     const { provider } = createInMemoryLocalProvider();
 
     await expect(
       provider.login({ identifier: "missing@example.com", password: "hunter2" }),
-    ).rejects.toMatchObject({ code: "USER_NOT_FOUND" });
+    ).rejects.toMatchObject({ code: "INVALID_CREDENTIALS" });
+  });
+
+  it("rejects registering an identifier that is already taken with IDENTIFIER_TAKEN", async () => {
+    const { provider, store } = createInMemoryLocalProvider();
+    await provider.register({ identifier: "a@example.com", password: "original-password" });
+    const originalHash = store.get("a@example.com")?.passwordHash;
+
+    await expect(
+      provider.register({ identifier: "a@example.com", password: "attacker-password" }),
+    ).rejects.toMatchObject({ code: "IDENTIFIER_TAKEN" });
+
+    // The original credential must be untouched: no silent account takeover via re-registration.
+    expect(store.get("a@example.com")?.passwordHash).toBe(originalHash);
+    await expect(
+      provider.login({ identifier: "a@example.com", password: "original-password" }),
+    ).resolves.toMatchObject({ providerUserId: "a@example.com" });
   });
 });

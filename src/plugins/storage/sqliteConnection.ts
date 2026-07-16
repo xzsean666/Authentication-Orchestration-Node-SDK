@@ -34,6 +34,9 @@ export async function connectSqlite(url: string): Promise<StorageConnection> {
       const setStmt = db.prepare<[string, string]>(
         `INSERT INTO "${name}" (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
       );
+      const setIfNotExistsStmt = db.prepare<[string, string]>(
+        `INSERT INTO "${name}" (key, value) VALUES (?, ?) ON CONFLICT(key) DO NOTHING`,
+      );
 
       return {
         async get(key) {
@@ -42,6 +45,10 @@ export async function connectSqlite(url: string): Promise<StorageConnection> {
         },
         async set(key, value) {
           setStmt.run(key, JSON.stringify(value));
+        },
+        async setIfNotExists(key, value) {
+          const result = setIfNotExistsStmt.run(key, JSON.stringify(value));
+          return result.changes > 0;
         },
       };
     },

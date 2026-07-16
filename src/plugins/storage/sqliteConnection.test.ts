@@ -38,4 +38,25 @@ describe("sqliteConnection", () => {
 
     await storage.close();
   });
+
+  it("setIfNotExists inserts a new key and returns true", async () => {
+    const storage = await connectSqlite(":memory:");
+    const kv = storage.namespace<{ n: number }>("things");
+
+    expect(await kv.setIfNotExists("a", { n: 1 })).toBe(true);
+    expect(await kv.get("a")).toEqual({ n: 1 });
+
+    await storage.close();
+  });
+
+  it("setIfNotExists returns false and does not overwrite an existing key", async () => {
+    const storage = await connectSqlite(":memory:");
+    const kv = storage.namespace<{ n: number }>("things");
+
+    await kv.set("a", { n: 1 });
+    expect(await kv.setIfNotExists("a", { n: 2 })).toBe(false);
+    expect(await kv.get("a")).toEqual({ n: 1 });
+
+    await storage.close();
+  });
 });

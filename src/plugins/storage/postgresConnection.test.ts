@@ -68,4 +68,32 @@ describe("postgresConnection", () => {
     await storage.close();
     expect(end).toHaveBeenCalled();
   });
+
+  it("setIfNotExists returns true when the insert affects a row", async () => {
+    query.mockImplementation((sql: string) =>
+      sql.includes("RETURNING key")
+        ? Promise.resolve({ rows: [{ key: "a" }], rowCount: 1 })
+        : Promise.resolve({ rows: [] }),
+    );
+    const storage = await connectPostgres("postgres://example");
+    const kv = storage.namespace<{ n: number }>("things");
+
+    expect(await kv.setIfNotExists("a", { n: 1 })).toBe(true);
+    expect(query).toHaveBeenCalledWith(expect.stringContaining("ON CONFLICT (key) DO NOTHING"), [
+      "a",
+      JSON.stringify({ n: 1 }),
+    ]);
+  });
+
+  it("setIfNotExists returns false when the key already exists (no row affected)", async () => {
+    query.mockImplementation((sql: string) =>
+      sql.includes("RETURNING key")
+        ? Promise.resolve({ rows: [], rowCount: 0 })
+        : Promise.resolve({ rows: [] }),
+    );
+    const storage = await connectPostgres("postgres://example");
+    const kv = storage.namespace<{ n: number }>("things");
+
+    expect(await kv.setIfNotExists("a", { n: 1 })).toBe(false);
+  });
 });
